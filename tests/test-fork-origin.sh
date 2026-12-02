@@ -107,6 +107,15 @@ same 3 "$?" "a pull request without a record on a remote with a query token give
 reject "secret-token-3" "$WORK/query-record.txt" "no no-record message prints the query token of the remote URL"
 expect "^No record: https://review.invalid/base.git has no record" "$WORK/query-record.txt" \
   "the no-record message names the remote without its query"
+# An @ sign in the query of a URL with no path. The query goes, with the token after the @ sign.
+AT_URL="https://review.invalid?login=user@example.invalid&access_token=secret-token-4"
+(cd "$WORK/job" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WORK/base.git.insteadOf" \
+  GIT_CONFIG_VALUE_0="$AT_URL" python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" --remote "$AT_URL" > "$WORK/at-query.txt" 2>&1)
+same 3 "$?" "a pull request without a record on a remote with an @ sign in its query gives no-record"
+reject "secret-token-4" "$WORK/at-query.txt" "no message prints the token after an @ sign in the query"
+expect "^No record: https://review.invalid has no record" "$WORK/at-query.txt" \
+  "the no-record message names the host before the query"
 
 push_record "$WORK/fork.git" "$PATCH_ID"
 run_action "$WORK/fork-record.txt"
