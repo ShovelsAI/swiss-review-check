@@ -1,0 +1,130 @@
+#!/bin/bash
+# Runs the action's run block in a job clone whose origin is a fork. The fork holds a record of the
+# pull request's patch-id and a main branch at the pull request's head. The base repository holds no
+# record at first. The check must read the base branch and the records of the base repository.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@invalid \
+  GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@invalid
+FAIL=0
+expect() {  # expect <pattern> <file> <label>
+  if grep -q -- "$1" "$2"; then echo "ok: $3"; else echo "FAIL: $3"; FAIL=1; fi
+}
+reject() {  # reject <pattern> <file> <label>
+  if grep -q -- "$1" "$2"; then echo "FAIL: $3"; FAIL=1; else echo "ok: $3"; fi
+}
+same() {  # same <expected> <actual> <label>
+  if [ "$1" = "$2" ]; then echo "ok: $3"; else echo "FAIL: $3 (expected $1, got $2)"; FAIL=1; fi
+}
+
+# The run block of the action, without its indent.
+awk '/run: \|/{on=1; next} on && /^        /{sub(/^        /, ""); print; next} on{exit}' \
+  "$ROOT/action.yml" > "$WORK/run.sh"
+
+git init --quiet --bare --initial-branch=main "$WORK/base.git"
+git clone --quiet "$WORK/base.git" "$WORK/dev" 2>/dev/null
+cd "$WORK/dev" || exit 1
+printf 'def first():\n    return 1\n' > app.py
+git add app.py && git commit --quiet -m "Add app" && git push --quiet origin main
+git clone --quiet --bare "$WORK/base.git" "$WORK/fork.git"
+git checkout --quiet -b feat
+printf 'def first():\n    return 2\n' > app.py
+git commit --quiet -am "Change app"
+HEAD_SHA="$(git rev-parse HEAD)"
+# The fork's main is the pull request's head: a check that compares against the fork's main finds no change.
+git push --quiet "$WORK/fork.git" feat "feat:main"
+
+# The job clone checks out the fork as origin.
+git clone --quiet "$WORK/fork.git" "$WORK/job" 2>/dev/null
+FORK_MAIN="$(git -C "$WORK/job" rev-parse refs/remotes/origin/main)"
+run_action() {  # run_action <out> [base repository URL]: the run block in the job clone, without a token
+  # WRAP names a folder whose git script runs instead of git.
+  (cd "$WORK/job" && git checkout --quiet "$HEAD_SHA" && mkdir -p "$WORK/runner" && \
+    PATH="${WRAP:+$WRAP:}$PATH" BASE_REF=main HEAD_SHA="$HEAD_SHA" BASE_REPO_URL="${2-$WORK/base.git}" PR_NUMBER=1 GH_TOKEN= \
+    MISSING_CONCLUSION=neutral REPOSITORY=ShovelsAI/fixture RUN_URL=https://example.invalid/run \
+    RUNNER_TEMP="$WORK/runner" GITHUB_ACTION_PATH="$ROOT" bash -e "$WORK/run.sh" > "$1" 2>&1)
+}
+push_record() {  # push_record <remote> <patch-id>: a record of the patch-id with outcome converged
+  local commit
+  commit="$(printf 'swiss-review record\n\n{"outcome": "converged", "patch_id": "%s"}\n' "$2" \
+    | git commit-tree "$(git mktree < /dev/null)")"
+  git push --quiet "$1" "+$commit:refs/swiss-review/6/$2"
+}
+
+run_action "$WORK/first.txt"
+same 1 "$?" "a pull request without a record fails the job of a tokenless run"
+PATCH_ID="$(sed -n 's/^The pull request.s patch-id is \([0-9a-f]\{40\}\)\.$/\1/p' "$WORK/first.txt")"
+if [ -z "$PATCH_ID" ]; then
+  echo "FAIL: the check compares the head with the base repository's main, not the fork's main"
+  cat "$WORK/first.txt"; exit 1
+fi
+same "$FORK_MAIN" "$(git -C "$WORK/job" rev-parse refs/remotes/origin/main)" \
+  "the check leaves the remote-tracking ref of the fork's main unchanged"
+same "" "$(git -C "$WORK/job" for-each-ref refs/swiss-review-check-base/)" \
+  "the check deletes the ref that held the fetched base branch"
+
+# git scripts that run a step before the real git reads the fetched base commit.
+REAL_GIT="$(command -v git)"
+wrap() {  # wrap <folder> <step>: a git script in <folder> that runs <step> before git rev-parse --verify
+  mkdir -p "$1"
+  printf '#!/bin/bash\nif [ "$1" = rev-parse ] && [ "$2" = --verify ]; then %s; fi\nexec %s "$@"\n' \
+    "$2" "$REAL_GIT" > "$1/git"
+  chmod +x "$1/git"
+}
+# Another fetch in the checkout replaces FETCH_HEAD with the fork's main, which is the pull request's head.
+wrap "$WORK/race" "$REAL_GIT fetch --quiet --no-tags origin refs/heads/main"
+WRAP="$WORK/race" run_action "$WORK/race.txt"
+same 1 "$?" "a fetch between the base fetch and its read does not change the result"
+expect "^No record: $WORK/base.git has no record of patch-id $PATCH_ID" "$WORK/race.txt" \
+  "a fetch between the base fetch and its read does not change the base commit"
+# A cancelled step gets TERM after the base fetch. The name of the ref of the run ends in the PID of the step.
+wrap "$WORK/cancel" 'p="${4#refs/swiss-review-check-base/}"; kill -TERM "${p%%^*}"'
+WRAP="$WORK/cancel" run_action "$WORK/cancel.txt"
+same 143 "$?" "a TERM after the base fetch stops the step"
+same "" "$(git -C "$WORK/job" for-each-ref refs/swiss-review-check-base/)" \
+  "a cancelled step deletes the ref that held the fetched base branch"
+
+# A caller can pass a remote URL with a token in it. No message prints the token.
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://x-access-token:secret-token-1@127.0.0.1:9/base.git" > "$WORK/token.txt" 2>&1)
+same 2 "$?" "a remote that cannot be reached stops the check with an error"
+reject "secret-token-1" "$WORK/token.txt" "no message prints the token of the remote URL"
+expect "https://127.0.0.1:9/base.git" "$WORK/token.txt" "the message names the remote without its token"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)
+same 2 "$?" "a remote with a query token that cannot be reached stops the check with an error"
+reject "secret-token-2" "$WORK/query-token.txt" "no error message prints the query token of the remote URL"
+# The same URL reaches the base repository through insteadOf. The no-record message names the remote.
+QUERY_URL="https://review.invalid/base.git?access_token=secret-token-3"
+(cd "$WORK/job" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WORK/base.git.insteadOf" \
+  GIT_CONFIG_VALUE_0="$QUERY_URL" python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" --remote "$QUERY_URL" > "$WORK/query-record.txt" 2>&1)
+same 3 "$?" "a pull request without a record on a remote with a query token gives no-record"
+reject "secret-token-3" "$WORK/query-record.txt" "no no-record message prints the query token of the remote URL"
+expect "^No record: https://review.invalid/base.git has no record" "$WORK/query-record.txt" \
+  "the no-record message names the remote without its query"
+
+push_record "$WORK/fork.git" "$PATCH_ID"
+run_action "$WORK/fork-record.txt"
+same 1 "$?" "a record on the fork fails the job of a tokenless run"
+reject "^Pass:" "$WORK/fork-record.txt" "a record on the fork does not pass the check"
+expect "^No record: $WORK/base.git has no record of patch-id $PATCH_ID" "$WORK/fork-record.txt" \
+  "the check reads the records of the base repository and names it"
+
+push_record "$WORK/base.git" "$PATCH_ID"
+run_action "$WORK/base-record.txt"
+same 0 "$?" "a record on the base repository passes the job"
+expect "^Pass: refs/swiss-review/6/$PATCH_ID" "$WORK/base-record.txt" \
+  "a record on the base repository passes the check"
+
+run_action "$WORK/no-base.txt" ""
+same 1 "$?" "an event without a pull request base repository fails the job"
+expect "has no pull request base repository" "$WORK/no-base.txt" \
+  "an event without a pull request base repository stops with an error"
+reject "^Pass:" "$WORK/no-base.txt" "an event without a pull request base repository never passes"
+
+exit "$FAIL"
