@@ -90,9 +90,10 @@ def without_credentials(text):
 
     A credential can be in the user and password part, in the query and in the fragment of a URL.
     The query goes first: an @ sign in the query would end the user and password part and take the ? with it.
+    The user and password part ends at the last @ before the path, because a password can hold an @ sign.
     """
     text = re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://[^?#\s]*)[?#]\S*", r"\1", text)
-    return re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]*@", r"\1", text)
+    return re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@", r"\1", text)
 
 
 def git(*args, cwd=None, check=True, stdin=None, env=None):

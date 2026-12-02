@@ -93,6 +93,11 @@ same "" "$(git -C "$WORK/job" for-each-ref refs/swiss-review-check-base/)" \
 same 2 "$?" "a remote that cannot be reached stops the check with an error"
 reject "secret-token-1" "$WORK/token.txt" "no message prints the token of the remote URL"
 expect "https://127.0.0.1:9/base.git" "$WORK/token.txt" "the message names the remote without its token"
+# A password can hold an @ sign. The user and password part ends at the last @ sign.
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:secret@token-7@127.0.0.1:9/base.git" > "$WORK/at-password.txt" 2>&1)
+reject "token-7" "$WORK/at-password.txt" "no message prints the part of a password after an @ sign"
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)
