@@ -324,7 +324,8 @@ def origin_records(pattern, remote="origin"):
     """
     exact = re.compile(rf"^{re.escape(RECORD_REF_PREFIX)}(\d+)/[0-9a-f]{{40}}$")
     found = []
-    for line in split_lines(git("ls-remote", remote, pattern)):
+    # A remote name can start with a hyphen, which git would read as an option.
+    for line in split_lines(git("ls-remote", "--", remote, pattern)):
         _, _, name = line.partition("\t")
         match = exact.match(name)
         if match:
@@ -398,7 +399,7 @@ def check(base_ref, head="HEAD", remote="origin", base_commit=None):
         # FETCH_HEAD or a shared ref.
         fetched = f"refs/swiss-review-check/{os.getpid()}"
         try:
-            git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{fetched}")
+            git("fetch", "--quiet", "--no-tags", "--", remote, f"+{ref}:{fetched}")
         except ReviewError:
             problems.append(f"{ref} is no longer on {place}")
             continue

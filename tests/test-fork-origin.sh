@@ -127,6 +127,11 @@ expect "127.0.0.1" "$WORK/fetch-token.txt" "the failed base fetch prints git's e
   --remote "$WORK/base.git" > "$WORK/remote-no-base.txt" 2>&1)
 same 2 "$?" "the check stops with an error on a remote other than origin without the base commit"
 expect "needs --base-commit" "$WORK/remote-no-base.txt" "the error names the missing base commit"
+# A configured remote whose name starts with a hyphen.
+git -C "$WORK/job" remote add -- -upstream "$WORK/base.git"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" --remote=-upstream \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" > "$WORK/hyphen-remote.txt" 2>&1)
+same 3 "$?" "a pull request without a record on a remote whose name starts with a hyphen gives no-record"
 
 push_record "$WORK/fork.git" "$PATCH_ID"
 run_action "$WORK/fork-record.txt"
