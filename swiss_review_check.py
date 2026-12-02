@@ -364,6 +364,9 @@ def record_problem(record, patch_id):
 def check(base_ref, head="HEAD", remote="origin", base_commit=None):
     # The full name, because a tag named origin/<base> would win over the abbreviated one. A caller that fetched
     # the base branch from another remote passes its commit, so no remote-tracking ref of origin changes.
+    if "://" in remote and any(char.isspace() for char in remote):
+        # The redaction ends a URL at whitespace, so a password with a space would print. A URL holds no whitespace.
+        raise ReviewError("--remote is a URL with whitespace, which a URL cannot hold.")
     if remote != "origin" and base_commit is None:
         # origin can be a fork whose base branch is the pull request's head: the branch would show no change.
         raise ReviewError(f"--remote {without_credentials(remote)} needs --base-commit, the commit of the base branch "

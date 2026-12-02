@@ -100,6 +100,11 @@ expect "https://127.0.0.1:9/base.git" "$WORK/token.txt" "the message names the r
 reject "token-7" "$WORK/at-password.txt" "no message prints the part of a password after an @ sign"
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:secret token-9@127.0.0.1:9/base.git" > "$WORK/space-password.txt" 2>&1)
+same 2 "$?" "a remote URL with whitespace stops the check with an error"
+reject "token-9" "$WORK/space-password.txt" "no message prints a password with whitespace"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)
 same 2 "$?" "a remote with a query token that cannot be reached stops the check with an error"
 reject "secret-token-2" "$WORK/query-token.txt" "no error message prints the query token of the remote URL"
