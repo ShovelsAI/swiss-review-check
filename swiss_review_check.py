@@ -12,7 +12,7 @@ its workflow, so the check needs no access to the plugins repository. It runs
 no model. swiss_review.py and the pre-push hook import the patch-id code from
 here, so the developer's machine and CI compute the patch-id with the same code.
 
-Usage: swiss_review_check.py --base-ref <branch> [--head <sha>] [--remote <name or URL>] [--base-commit <sha>]
+Usage: swiss_review_check.py --base-ref <branch> [--head <sha>] [--remote <name or URL> --base-commit <sha>]
 Exit 0 = pass, 1 = fail, 2 = error, 3 = no record of the patch-id.
 A workflow can report a branch that no swiss-review ran apart from a record that does not prove the review.
 """
@@ -362,6 +362,10 @@ def record_problem(record, patch_id):
 def check(base_ref, head="HEAD", remote="origin", base_commit=None):
     # The full name, because a tag named origin/<base> would win over the abbreviated one. A caller that fetched
     # the base branch from another remote passes its commit, so no remote-tracking ref of origin changes.
+    if remote != "origin" and base_commit is None:
+        # origin can be a fork whose base branch is the pull request's head: the branch would show no change.
+        raise ReviewError(f"--remote {without_credentials(remote)} needs --base-commit, the commit of the base branch "
+                          "on that remote.")
     diff = branch_diff(merge_base(base_commit or f"refs/remotes/origin/{base_ref}", head), head)
     if diff_patch_id(diff) is None:
         print("No record: the branch has no changes against its merge base, so there is nothing to review.")
@@ -429,7 +433,8 @@ def main():
     )
     parser.add_argument(
         "--base-commit",
-        help="the commit of the base branch, when it was fetched from another remote; default: origin's base branch",
+        help="the commit of the base branch, fetched from the remote that --remote names; required with a remote other "
+        "than origin; default: origin's base branch",
     )
     args = parser.parse_args()
     try:

@@ -122,6 +122,11 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.https://127.0.0.1:9/base.git?access_tok
 same 1 "$?" "a failed base fetch fails the job of a tokenless run"
 reject "secret-token-5" "$WORK/fetch-token.txt" "the failed base fetch prints no token of the rewritten URL"
 expect "127.0.0.1" "$WORK/fetch-token.txt" "the failed base fetch prints git's error"
+# A remote other than origin needs the base commit: origin is the fork, whose main is the pull request's head.
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --remote "$WORK/base.git" > "$WORK/remote-no-base.txt" 2>&1)
+same 2 "$?" "the check stops with an error on a remote other than origin without the base commit"
+expect "needs --base-commit" "$WORK/remote-no-base.txt" "the error names the missing base commit"
 
 push_record "$WORK/fork.git" "$PATCH_ID"
 run_action "$WORK/fork-record.txt"
