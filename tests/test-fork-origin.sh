@@ -9,6 +9,8 @@ trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@invalid \
   GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@invalid
 FAIL=0
+# The path comes from mktemp and can hold characters that a grep pattern reads as syntax, such as [ and ].
+WORK_RE="$(printf %s "$WORK" | sed 's/[][\\.*^$]/\\&/g')"
 expect() {  # expect <pattern> <file> <label>
   if grep -q -- "$1" "$2"; then echo "ok: $3"; else echo "FAIL: $3"; FAIL=1; fi
 }
@@ -77,7 +79,7 @@ wrap() {  # wrap <folder> <step>: a git script in <folder> that runs <step> befo
 wrap "$WORK/race" "$REAL_GIT fetch --quiet --no-tags origin refs/heads/main"
 WRAP="$WORK/race" run_action "$WORK/race.txt"
 same 1 "$?" "a fetch between the base fetch and its read does not change the result"
-expect "^No record: $WORK/base.git has no record of patch-id $PATCH_ID" "$WORK/race.txt" \
+expect "^No record: $WORK_RE/base.git has no record of patch-id $PATCH_ID" "$WORK/race.txt" \
   "a fetch between the base fetch and its read does not change the base commit"
 # A cancelled step gets TERM after the base fetch. The name of the ref of the run ends in the PID of the step.
 wrap "$WORK/cancel" 'p="${4#refs/swiss-review-check-base/}"; kill -TERM "${p%%^*}"'
@@ -147,7 +149,7 @@ push_record "$WORK/fork.git" "$PATCH_ID"
 run_action "$WORK/fork-record.txt"
 same 1 "$?" "a record on the fork fails the job of a tokenless run"
 reject "^Pass:" "$WORK/fork-record.txt" "a record on the fork does not pass the check"
-expect "^No record: $WORK/base.git has no record of patch-id $PATCH_ID" "$WORK/fork-record.txt" \
+expect "^No record: $WORK_RE/base.git has no record of patch-id $PATCH_ID" "$WORK/fork-record.txt" \
   "the check reads the records of the base repository and names it"
 
 push_record "$WORK/base.git" "$PATCH_ID"
