@@ -326,8 +326,14 @@ def origin_records(pattern, remote="origin"):
     """
     exact = re.compile(rf"^{re.escape(RECORD_REF_PREFIX)}(\d+)/[0-9a-f]{{40}}$")
     found = []
-    # A remote name can start with a hyphen, which git would read as an option.
-    for line in split_lines(git("ls-remote", "--", remote, pattern)):
+    try:
+        # A remote name can start with a hyphen, which git would read as an option.
+        listed = git("ls-remote", "--", remote, pattern)
+    except ReviewError:
+        # git config can rewrite the URL to one with a token, and git's error text prints the rewritten URL in forms
+        # that no redaction covers.
+        raise ReviewError(f"The lookup of the records on {without_credentials(remote)} failed.") from None
+    for line in split_lines(listed):
         _, _, name = line.partition("\t")
         match = exact.match(name)
         if match:

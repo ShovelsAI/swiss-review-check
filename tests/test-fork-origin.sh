@@ -142,6 +142,16 @@ GIT_CONFIG_COUNT=1 \
   GIT_CONFIG_VALUE_0="https://review.invalid/base.git" run_action "$WORK/fetch-space-token.txt" "https://review.invalid/base.git"
 same 1 "$?" "a failed base fetch through a URL with a space fails the job"
 reject "secret-token-10" "$WORK/fetch-space-token.txt" "the failed base fetch prints no token after a space in the URL"
+# git config rewrites the record repository URL to an unreachable one with a token after a space.
+(cd "$WORK/job" && GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0="url.https://127.0.0.1:9/base.git?label=two words&access_token=secret-token-11.insteadOf" \
+  GIT_CONFIG_VALUE_0="https://review.invalid/base.git" python3 -I "$ROOT/swiss_review_check.py" --base-ref main \
+  --head "$HEAD_SHA" --base-commit "$(git -C "$WORK/base.git" rev-parse main)" --remote https://review.invalid/base.git \
+  > "$WORK/lookup-space-token.txt" 2>&1)
+same 2 "$?" "a failed record lookup stops the check with an error"
+reject "secret-token-11" "$WORK/lookup-space-token.txt" "the failed record lookup prints no token after a space in the URL"
+expect "^swiss-review check: The lookup of the records on https://review.invalid/base.git failed\.$" \
+  "$WORK/lookup-space-token.txt" "the failed record lookup names the remote"
 # A remote other than origin needs the base commit: origin is the fork, whose main is the pull request's head.
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --remote "$WORK/base.git" > "$WORK/remote-no-base.txt" 2>&1)
