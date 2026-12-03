@@ -42,9 +42,10 @@ git push --quiet "$WORK/fork.git" feat "feat:main"
 git clone --quiet "$WORK/fork.git" "$WORK/job" 2>/dev/null
 FORK_MAIN="$(git -C "$WORK/job" rev-parse refs/remotes/origin/main)"
 run_action() {  # run_action <out> [base repository URL]: the run block in the job clone, without a token
-  # WRAP names a folder whose git script runs instead of git.
-  (cd "$WORK/job" && git checkout --quiet "$HEAD_SHA" && mkdir -p "$WORK/runner" && \
-    PATH="${WRAP:+$WRAP:}$PATH" BASE_REF=main HEAD_SHA="$HEAD_SHA" BASE_REPO_URL="${2-$WORK/base.git}" PR_NUMBER=1 GH_TOKEN= \
+  # WRAP names a folder whose git script runs instead of git. JOB and JOB_HEAD name another clone and head.
+  local job="${JOB:-$WORK/job}" head="${JOB_HEAD:-$HEAD_SHA}"
+  (cd "$job" && git checkout --quiet "$head" && mkdir -p "$WORK/runner" && \
+    PATH="${WRAP:+$WRAP:}$PATH" BASE_REF=main HEAD_SHA="$head" BASE_REPO_URL="${2-$WORK/base.git}" PR_NUMBER=1 GH_TOKEN= \
     MISSING_CONCLUSION=neutral REPOSITORY=ShovelsAI/fixture RUN_URL=https://example.invalid/run \
     RUNNER_TEMP="$WORK/runner" GITHUB_ACTION_PATH="$ROOT" bash -e "$WORK/run.sh" > "$1" 2>&1)
 }
@@ -174,5 +175,25 @@ same 1 "$?" "an event without a pull request base repository fails the job"
 expect "has no pull request base repository" "$WORK/no-base.txt" \
   "an event without a pull request base repository stops with an error"
 reject "^Pass:" "$WORK/no-base.txt" "an event without a pull request base repository never passes"
+
+# The base branch moves a submodule pointer after the checkout, and the runner cannot reach the submodule.
+git init --quiet --bare --initial-branch=main "$WORK/lib.git"
+git clone --quiet "$WORK/lib.git" "$WORK/lib-dev" 2>/dev/null
+git -C "$WORK/lib-dev" commit --quiet --allow-empty -m "Add lib" && git -C "$WORK/lib-dev" push --quiet origin main
+git -C "$WORK/dev" checkout --quiet main
+git -C "$WORK/dev" -c protocol.file.allow=always submodule --quiet add "$WORK/lib.git" lib 2>/dev/null
+git -C "$WORK/dev" commit --quiet -m "Add lib" && git -C "$WORK/dev" push --quiet origin main
+git -c protocol.file.allow=always clone --quiet --recurse-submodules "$WORK/base.git" "$WORK/job-sub" 2>/dev/null
+git -C "$WORK/job-sub" checkout --quiet -b feat-sub
+printf 'note\n' > "$WORK/job-sub/note.txt"
+git -C "$WORK/job-sub" add note.txt && git -C "$WORK/job-sub" commit --quiet -m "Add a note"
+git -C "$WORK/lib-dev" commit --quiet --allow-empty -m "Move lib" && git -C "$WORK/lib-dev" push --quiet origin main
+git -C "$WORK/dev/lib" fetch --quiet origin && git -C "$WORK/dev/lib" checkout --quiet origin/main
+git -C "$WORK/dev" commit --quiet -am "Move lib" && git -C "$WORK/dev" push --quiet origin main
+mv "$WORK/lib.git" "$WORK/lib-gone.git"
+JOB="$WORK/job-sub" JOB_HEAD="$(git -C "$WORK/job-sub" rev-parse HEAD)" run_action "$WORK/submodule.txt"
+same 1 "$?" "a pull request without a record beside an unreachable submodule fails the job of a tokenless run"
+expect "^No record: $WORK_RE/base.git has no record of patch-id" "$WORK/submodule.txt" \
+  "the base fetch does not fetch a submodule whose pointer the base branch moved"
 
 exit "$FAIL"

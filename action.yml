@@ -47,7 +47,8 @@ runs:
         if [ "$status" -eq 0 ]; then
           # git config can rewrite the URL to one with a token, and git's error text prints the rewritten URL in forms
           # that no redaction covers. The step prints the event's URL and git's exit code instead.
-          git fetch --quiet --no-tags "$BASE_REPO_URL" "+refs/heads/$BASE_REF:$base_tmp" \
+          # The check reads no submodule, and a base branch that moves a submodule pointer would fetch the submodule.
+          git fetch --quiet --no-tags --no-recurse-submodules "$BASE_REPO_URL" "+refs/heads/$BASE_REF:$base_tmp" \
             > /dev/null 2>&1 || {
             code=$?
             echo "The fetch of the base branch $BASE_REF from $BASE_REPO_URL failed with git exit code $code." > "$out"

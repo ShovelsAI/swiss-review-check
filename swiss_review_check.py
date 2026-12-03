@@ -404,7 +404,7 @@ def check(base_ref, head="HEAD", remote="origin", base_commit=None):
         # FETCH_HEAD or a shared ref.
         fetched = f"refs/swiss-review-check/{os.getpid()}"
         try:
-            git("fetch", "--quiet", "--no-tags", "--", remote, f"+{ref}:{fetched}")
+            git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--", remote, f"+{ref}:{fetched}")
         except ReviewError:
             problems.append(f"{ref} is no longer on {place}")
             continue
