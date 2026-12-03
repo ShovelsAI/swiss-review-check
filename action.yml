@@ -45,10 +45,14 @@ runs:
           status=2
         fi
         if [ "$status" -eq 0 ]; then
-          # git config can rewrite the URL to one with a token, and git's error message prints the rewritten URL.
-          git fetch --quiet --no-tags "$BASE_REPO_URL" "+refs/heads/$BASE_REF:$base_tmp" > "$out.fetch" 2>&1 || status=2
-          python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import swiss_review_check as c; sys.stdin.reconfigure(errors="replace"); sys.stdout.write(c.without_credentials(sys.stdin.read()))' \
-            "$GITHUB_ACTION_PATH" < "$out.fetch" > "$out" || status=2
+          # git config can rewrite the URL to one with a token, and git's error text prints the rewritten URL in forms
+          # that no redaction covers. The step prints the event's URL and git's exit code instead.
+          git fetch --quiet --no-tags "$BASE_REPO_URL" "+refs/heads/$BASE_REF:$base_tmp" \
+            > /dev/null 2>&1 || {
+            code=$?
+            echo "The fetch of the base branch $BASE_REF from $BASE_REPO_URL failed with git exit code $code." > "$out"
+            status=2
+          }
         fi
         if [ "$status" -eq 0 ]; then
           base_commit="$(git rev-parse --verify --quiet "$base_tmp^{commit}")" \

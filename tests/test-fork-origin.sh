@@ -128,12 +128,19 @@ same 3 "$?" "a pull request without a record on a remote with an @ sign in its q
 reject "secret-token-4" "$WORK/at-query.txt" "no message prints the token after an @ sign in the query"
 expect "^No record: https://review.invalid has no record" "$WORK/at-query.txt" \
   "the no-record message names the host before the query"
-# git config rewrites the base repository URL to an unreachable one with a token. git's fetch error names it.
+# git config rewrites the base repository URL to an unreachable one with a token.
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.https://127.0.0.1:9/base.git?access_token=secret-token-5.insteadOf" \
   GIT_CONFIG_VALUE_0="https://review.invalid/base.git" run_action "$WORK/fetch-token.txt" "https://review.invalid/base.git"
 same 1 "$?" "a failed base fetch fails the job of a tokenless run"
 reject "secret-token-5" "$WORK/fetch-token.txt" "the failed base fetch prints no token of the rewritten URL"
-expect "127.0.0.1" "$WORK/fetch-token.txt" "the failed base fetch prints git's error"
+expect "^The fetch of the base branch main from https://review.invalid/base.git failed with git exit code [0-9]" \
+  "$WORK/fetch-token.txt" "the failed base fetch names the event's URL and git's exit code"
+# git's error text ends the rewritten URL at a space, so a token after the space would print.
+GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0="url.https://127.0.0.1:9/base.git?label=two words&access_token=secret-token-10.insteadOf" \
+  GIT_CONFIG_VALUE_0="https://review.invalid/base.git" run_action "$WORK/fetch-space-token.txt" "https://review.invalid/base.git"
+same 1 "$?" "a failed base fetch through a URL with a space fails the job"
+reject "secret-token-10" "$WORK/fetch-space-token.txt" "the failed base fetch prints no token after a space in the URL"
 # A remote other than origin needs the base commit: origin is the fork, whose main is the pull request's head.
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --remote "$WORK/base.git" > "$WORK/remote-no-base.txt" 2>&1)
