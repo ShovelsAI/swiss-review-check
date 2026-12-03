@@ -179,6 +179,20 @@ git -C "$WORK/job" config i18n.logOutputEncoding UTF-16LE
 run_action "$WORK/utf16-record.txt"
 same 0 "$?" "a record passes in a checkout whose log output encoding is UTF-16"
 git -C "$WORK/job" config --unset i18n.logOutputEncoding
+# A record that its writer signed, read in a checkout that shows signatures in log output.
+ssh-keygen -q -t ed25519 -N '' -C test@invalid -f "$WORK/signing-key"
+printf 'test@invalid %s\n' "$(cat "$WORK/signing-key.pub")" > "$WORK/allowed-signers"
+UNSIGNED="$(git -C "$WORK/base.git" rev-parse "refs/swiss-review/6/$PATCH_ID")"
+SIGNED="$(git -C "$WORK/base.git" show -s --format=%B "$UNSIGNED" | git -C "$WORK/base.git" -c gpg.format=ssh \
+  -c user.signingKey="$WORK/signing-key" commit-tree -S "$(git -C "$WORK/base.git" mktree < /dev/null)")"
+git -C "$WORK/base.git" update-ref "refs/swiss-review/6/$PATCH_ID" "$SIGNED"
+git -C "$WORK/job" config log.showSignature true
+git -C "$WORK/job" config gpg.ssh.allowedSignersFile "$WORK/allowed-signers"
+run_action "$WORK/signed-record.txt"
+same 0 "$?" "a signed record passes in a checkout that shows signatures in log output"
+git -C "$WORK/job" config --unset log.showSignature
+git -C "$WORK/job" config --unset gpg.ssh.allowedSignersFile
+git -C "$WORK/base.git" update-ref "refs/swiss-review/6/$PATCH_ID" "$UNSIGNED"
 
 run_action "$WORK/no-base.txt" ""
 same 1 "$?" "an event without a pull request base repository fails the job"
