@@ -308,7 +308,8 @@ def record_message(result):
 
 def read_record(sha):
     """The result JSON in the body of a record commit, or None when the body is not a JSON object."""
-    message = git("show", "-s", "--format=%B", sha)
+    # i18n.logOutputEncoding would transcode the message, and git() decodes UTF-8.
+    message = git("show", "-s", "--encoding=UTF-8", "--format=%B", sha)
     _, _, body = message.partition("\n")
     try:
         record = json.loads(body)

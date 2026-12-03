@@ -164,6 +164,10 @@ run_action "$WORK/base-record.txt"
 same 0 "$?" "a record on the base repository passes the job"
 expect "^Pass: refs/swiss-review/6/$PATCH_ID" "$WORK/base-record.txt" \
   "a record on the base repository passes the check"
+git -C "$WORK/job" config i18n.logOutputEncoding UTF-16LE
+run_action "$WORK/utf16-record.txt"
+same 0 "$?" "a record passes in a checkout whose log output encoding is UTF-16"
+git -C "$WORK/job" config --unset i18n.logOutputEncoding
 
 run_action "$WORK/no-base.txt" ""
 same 1 "$?" "an event without a pull request base repository fails the job"
