@@ -122,6 +122,14 @@ reject "start-10" "$WORK/hash-password.txt" "no message prints the part of a pas
 reject "start-11\|token-11" "$WORK/slash-password.txt" "no message prints a password with a / sign"
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:start-12/middle-12?token-12@127.0.0.1:9/base.git" > "$WORK/slash-question.txt" 2>&1)
+reject "start-12\|middle-12" "$WORK/slash-question.txt" "no message prints a password with a / sign before a ? sign"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:start-13/middle-13#token-13@127.0.0.1:9/base.git" > "$WORK/slash-hash.txt" 2>&1)
+reject "start-13\|middle-13" "$WORK/slash-hash.txt" "no message prints a password with a / sign before a # sign"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)
 same 2 "$?" "a remote with a query token that cannot be reached stops the check with an error"
 reject "secret-token-2" "$WORK/query-token.txt" "no error message prints the query token of the remote URL"
