@@ -115,6 +115,11 @@ reject "start-8" "$WORK/question-password.txt" "no message prints the part of a 
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://reader:start-10#token-10@127.0.0.1:9/base.git" > "$WORK/hash-password.txt" 2>&1)
 reject "start-10" "$WORK/hash-password.txt" "no message prints the part of a password before a # sign"
+# A password can hold a / sign. An @ sign after the first / leaves only the scheme of the URL.
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:start-11/token-11@127.0.0.1:9/base.git" > "$WORK/slash-password.txt" 2>&1)
+reject "start-11\|token-11" "$WORK/slash-password.txt" "no message prints a password with a / sign"
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)

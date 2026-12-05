@@ -95,7 +95,8 @@ def url_without_credentials(match):
     user_end = rest.rfind("@", 0, path if path >= 0 else len(rest)) + 1
     query = re.search(r"[?#]", rest)
     query_start = query.start() if query else len(rest)
-    return match.group(1) + rest[user_end:query_start]
+    kept = rest[user_end:query_start]
+    return match.group(1) + ("" if "@" in kept else kept)
 
 
 def without_credentials(text):
@@ -104,6 +105,7 @@ def without_credentials(text):
     A credential can be in the user and password part, in the query and in the fragment of a URL.
     The kept part of a URL starts after the last @ before the first /, because a password can hold an @ sign.
     It ends at the first ? or #. A ? or # before that @ can be part of a password, so the URL keeps only its scheme.
+    So does a URL with an @ in the kept part, because a password can hold a /.
     """
     return URL_PATTERN.sub(url_without_credentials, text)
 
