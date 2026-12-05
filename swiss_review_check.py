@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Swiss review CI check: passes when origin holds a swiss-review record ref for the branch's patch-id.
+"""Swiss review CI check: passes when the record remote holds a swiss-review record ref for the branch's patch-id.
 
-origin = the remote that --remote names, default the remote named origin. CI passes the URL of the pull request's
-base repository, so a checkout whose origin is a fork never supplies the records.
+record remote = the remote that --remote names, a remote name or a URL. Default: the remote named origin. CI passes
+the URL of the pull request's base repository, so a checkout whose origin is a fork never supplies the records.
 
 The pre-push hook of swiss-review pushes the record as refs/swiss-review/<scheme>/<patch-id>:
 a commit whose message body is the review's result JSON.
@@ -85,15 +85,27 @@ class ReviewError(Exception):
     """A refusal or a failed precondition. The message tells the user what to do."""
 
 
+URL_PATTERN = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(\S*)")
+
+
+def url_without_credentials(match):
+    """The scheme, host and path of 1 URL that URL_PATTERN matched."""
+    rest = match.group(2)
+    path = rest.find("/")
+    user_end = rest.rfind("@", 0, path if path >= 0 else len(rest)) + 1
+    query = re.search(r"[?#]", rest)
+    query_start = query.start() if query else len(rest)
+    return match.group(1) + rest[user_end:query_start]
+
+
 def without_credentials(text):
     """text with each URL cut to its scheme, host and path, so a message never prints a credential.
 
     A credential can be in the user and password part, in the query and in the fragment of a URL.
-    The query goes first: an @ sign in the query would end the user and password part and take the ? with it.
-    The user and password part ends at the last @ before the path, because a password can hold an @ sign.
+    The kept part of a URL starts after the last @ before the first /, because a password can hold an @ sign.
+    It ends at the first ? or #. A ? or # before that @ can be part of a password, so the URL keeps only its scheme.
     """
-    text = re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://[^?#\s]*)[?#]\S*", r"\1", text)
-    return re.sub(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@", r"\1", text)
+    return URL_PATTERN.sub(url_without_credentials, text)
 
 
 def git(*args, cwd=None, check=True, stdin=None, env=None):
@@ -319,8 +331,8 @@ def read_record(sha):
     return record if isinstance(record, dict) else None
 
 
-def origin_records(pattern, remote="origin"):
-    """(scheme, ref) of each record ref on origin that matches pattern.
+def remote_records(pattern, remote="origin"):
+    """(scheme, ref) of each record ref on the record remote that matches pattern.
 
     ls-remote matches a pattern against the tail of each ref name, so a branch whose name ends like a record ref
     would match too: only a name refs/swiss-review/<scheme>/<patch-id> counts.
@@ -343,19 +355,19 @@ def origin_records(pattern, remote="origin"):
 
 
 def listed_records(patch_id, remote="origin"):
-    """The refs of origin's records of this patch-id, highest scheme first.
+    """The refs of the record remote's records of this patch-id, highest scheme first.
 
     A record of any scheme counts: the patch-id is a hash of the diff text, so a record whose patch-id equals the
     one this check computes is a review of the same diff.
     """
-    found = [(scheme, ref) for scheme, ref in origin_records(f"{RECORD_REF_PREFIX}*/{patch_id}", remote)
+    found = [(scheme, ref) for scheme, ref in remote_records(f"{RECORD_REF_PREFIX}*/{patch_id}", remote)
              if ref.endswith(f"/{patch_id}")]
     return [ref for _, ref in sorted(found, reverse=True)]
 
 
 def newer_schemes(remote="origin"):
-    """The schemes above this check's scheme that origin holds records of: this copy of the check is then old."""
-    return sorted({scheme for scheme, _ in origin_records(f"{RECORD_REF_PREFIX}*", remote) if scheme > PATCH_ID_SCHEME})
+    """The schemes above this check's scheme that the record remote holds records of: this copy of the check is old."""
+    return sorted({scheme for scheme, _ in remote_records(f"{RECORD_REF_PREFIX}*", remote) if scheme > PATCH_ID_SCHEME})
 
 
 def record_problem(record, patch_id):

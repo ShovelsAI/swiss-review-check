@@ -106,6 +106,15 @@ reject "token-7" "$WORK/at-password.txt" "no message prints the part of a passwo
   --remote "https://reader:secret token-9@127.0.0.1:9/base.git" > "$WORK/space-password.txt" 2>&1)
 same 2 "$?" "a remote URL with whitespace stops the check with an error"
 reject "token-9" "$WORK/space-password.txt" "no message prints a password with whitespace"
+# A password can hold a ? or # sign. A ? or # before the last @ sign leaves only the scheme of the URL.
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:start-8?token-8@127.0.0.1:9/base.git" > "$WORK/question-password.txt" 2>&1)
+reject "start-8" "$WORK/question-password.txt" "no message prints the part of a password before a ? sign"
+(cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
+  --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
+  --remote "https://reader:start-10#token-10@127.0.0.1:9/base.git" > "$WORK/hash-password.txt" 2>&1)
+reject "start-10" "$WORK/hash-password.txt" "no message prints the part of a password before a # sign"
 (cd "$WORK/job" && python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" \
   --remote "https://127.0.0.1:9/base.git?access_token=secret-token-2" > "$WORK/query-token.txt" 2>&1)
@@ -120,15 +129,15 @@ same 3 "$?" "a pull request without a record on a remote with a query token give
 reject "secret-token-3" "$WORK/query-record.txt" "no no-record message prints the query token of the remote URL"
 expect "^No record: https://review.invalid/base.git has no record" "$WORK/query-record.txt" \
   "the no-record message names the remote without its query"
-# An @ sign in the query of a URL with no path. The query goes, with the token after the @ sign.
+# An @ sign in the query of a URL with no path. The ? before it could be part of a password, so only the scheme stays.
 AT_URL="https://review.invalid?login=user@example.invalid&access_token=secret-token-4"
 (cd "$WORK/job" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WORK/base.git.insteadOf" \
   GIT_CONFIG_VALUE_0="$AT_URL" python3 -I "$ROOT/swiss_review_check.py" --base-ref main --head "$HEAD_SHA" \
   --base-commit "$(git -C "$WORK/base.git" rev-parse main)" --remote "$AT_URL" > "$WORK/at-query.txt" 2>&1)
 same 3 "$?" "a pull request without a record on a remote with an @ sign in its query gives no-record"
 reject "secret-token-4" "$WORK/at-query.txt" "no message prints the token after an @ sign in the query"
-expect "^No record: https://review.invalid has no record" "$WORK/at-query.txt" \
-  "the no-record message names the host before the query"
+expect "^No record: https:// has no record" "$WORK/at-query.txt" \
+  "the no-record message keeps only the scheme of a URL with a ? before an @ sign"
 # git config rewrites the base repository URL to an unreachable one with a token.
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.https://127.0.0.1:9/base.git?access_token=secret-token-5.insteadOf" \
   GIT_CONFIG_VALUE_0="https://review.invalid/base.git" run_action "$WORK/fetch-token.txt" "https://review.invalid/base.git"
