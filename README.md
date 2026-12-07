@@ -2,13 +2,13 @@
 
 A GitHub Action that posts the `swiss-review-check` check run on a pull request's head commit. It runs no model.
 
-swiss-review is the code review that runs on a developer's machine before a pull request opens. A passed review saves a record ref in the repository: `refs/swiss-review/<scheme>/<patch-id>`. Patch-id = a hash of the branch's changes against its merge base. This action computes the pull request's patch-id and looks for that record on origin.
+swiss-review is the code review that runs on a developer's machine before a pull request opens. A passed review saves a record ref in the repository: `refs/swiss-review/<scheme>/<patch-id>`. Patch-id = a hash of the branch's changes against its merge base. This action computes the pull request's patch-id and looks for that record in the pull request's base repository. It reads the base repository by its URL from the event, not the checkout's origin, so a checkout of a fork never supplies the records.
 
 | Result | Check run conclusion |
 |---|---|
-| origin holds a record of the patch-id that proves the review | success, "Reviewed by swiss-review" |
-| origin holds a record that does not prove the review | failure |
-| origin holds no record | the value of `missing-conclusion` |
+| the base repository holds a record of the patch-id that proves the review | success, "Reviewed by swiss-review" |
+| the base repository holds a record that does not prove the review | failure |
+| the base repository holds no record | the value of `missing-conclusion` |
 | the check stops with an error | failure |
 
 ## Inputs
@@ -48,3 +48,7 @@ The checkout needs `fetch-depth: 0`, because the patch-id needs the merge base o
 The tag `v1` moves to each fixed commit. Only repository admins create, move or delete `v*` tags. A change that breaks callers gets a new tag, `v2`.
 
 `swiss_review_check.py` is a copy of the check script of the swiss-review skill. The copy and the skill's script stay byte-equal.
+
+## Tests
+
+`bash tests/test-fork-origin.sh` runs the action's script step in a job clone whose origin is a fork. It needs git and python3.

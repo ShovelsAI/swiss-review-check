@@ -1,0 +1,109 @@
+name: Swiss review check
+description: Posts the swiss-review-check check run on the pull request's head. It passes when the pull request's base repository holds the swiss-review record ref of the pull request's current patch-id. Runs no model.
+inputs:
+  github-token:
+    description: A token with the checks write and pull-requests read permissions, to post the check run. Without it, the job result is the check result, as in 2.12.
+    default: ""
+  missing-conclusion:
+    description: The conclusion when the pull request's base repository has no record of the patch-id. neutral while branch protection does not require the check, failure when it does.
+    default: neutral
+runs:
+  using: composite
+  steps:
+    # A job ends only as passed or failed. A pull request that no swiss-review ran
+    # gets its own result, so the job posts the check run. The job fails when the
+    # check run fails, so a ruleset that requires the job gets the same result.
+    - name: Find the swiss-review record of the patch-id
+      shell: bash
+      env:
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        BASE_REPO_URL: ${{ github.event.pull_request.base.repo.clone_url }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        MISSING_CONCLUSION: ${{ inputs.missing-conclusion }}
+        REPOSITORY: ${{ github.repository }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        out="$RUNNER_TEMP/swiss-review-check.txt"
+        status=0
+        case "$MISSING_CONCLUSION" in
+          neutral|failure) : > "$out" ;;
+          *) echo "missing-conclusion is '$MISSING_CONCLUSION', not neutral or failure." > "$out"; status=2 ;;
+        esac
+        # The base branch and the records come from the base repository of the event, not from the
+        # checkout's origin: a caller can check out a fork as origin, and a fork holds the author's records.
+        # The base commit goes to the script by its id, so no remote-tracking ref of the checkout changes.
+        # The fetch writes a ref of this run only: another fetch in the checkout can replace FETCH_HEAD.
+        base_tmp="refs/swiss-review-check-base/$$"
+        # A cancelled step gets INT or TERM. The handlers exit, so the EXIT trap deletes the ref of this run.
+        trap 'git update-ref -d "$base_tmp" 2> /dev/null || true' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        if [ "$status" -eq 0 ] && [ -z "$BASE_REPO_URL" ]; then
+          echo "The event has no pull request base repository, so the check has no records to read." > "$out"
+          status=2
+        fi
+        if [ "$status" -eq 0 ]; then
+          # git config can rewrite the URL to one with a token, and git's error text prints the rewritten URL in forms
+          # that no redaction covers. The step prints the event's URL and git's exit code instead.
+          # The check reads no submodule, and a base branch that moves a submodule pointer would fetch the submodule.
+          git fetch --quiet --no-tags --no-recurse-submodules "$BASE_REPO_URL" "+refs/heads/$BASE_REF:$base_tmp" \
+            > /dev/null 2>&1 || {
+            code=$?
+            echo "The fetch of the base branch $BASE_REF from $BASE_REPO_URL failed with git exit code $code." > "$out"
+            status=2
+          }
+        fi
+        if [ "$status" -eq 0 ]; then
+          base_commit="$(git rev-parse --verify --quiet "$base_tmp^{commit}")" \
+            || { echo "The fetch of the base branch $BASE_REF gave no commit." > "$out"; status=2; }
+        fi
+        git update-ref -d "$base_tmp" 2> /dev/null || true
+        if [ "$status" -eq 0 ]; then
+          python3 -I "$GITHUB_ACTION_PATH/swiss_review_check.py" \
+            --base-ref "$BASE_REF" --head "$HEAD_SHA" --remote "$BASE_REPO_URL" --base-commit "$base_commit" \
+            > "$out" 2>&1 || status=$?
+        fi
+        cat "$out"
+        case "$status" in
+          0) conclusion=success title="Reviewed by swiss-review" ;;
+          1) conclusion=failure title="The swiss-review record does not prove the review" ;;
+          3) conclusion="$MISSING_CONCLUSION" title="Not reviewed by swiss-review" ;;
+          *) conclusion=failure title="The swiss-review check stopped with an error" ;;
+        esac
+        if [ "$conclusion" = neutral ]; then
+          echo "The check is informational and does not block the merge." >> "$out"
+        fi
+        # A caller of 2.12 passes no token. The job result then carries the check result, as in 2.12.
+        if [ -z "${GH_TOKEN:-}" ]; then
+          echo "No github-token input, so the job result is the check result and no check run is posted."
+          [ "$status" -eq 0 ] && exit 0
+          exit 1
+        fi
+        # Each attempt first reads the pull request's current base branch and head. A run
+        # of an older event posts nothing when they changed. The checks API takes a
+        # summary of at most 65,535 characters. A result that is not posted after 3
+        # attempts fails the job, because the check run of an earlier run would stay in place.
+        posted=0
+        for attempt in 1 2 3; do
+          if current="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER" --jq '.base.ref + " " + .head.sha')" \
+            && [ -n "$current" ]; then
+            if [ "$current" != "$BASE_REF $HEAD_SHA" ]; then
+              echo "The pull request now has the base branch and head $current, so this run posts nothing."
+              exit 0
+            fi
+            if gh api "repos/$REPOSITORY/check-runs" -f name=swiss-review-check -f head_sha="$HEAD_SHA" \
+              -f status=completed -f conclusion="$conclusion" -f details_url="$RUN_URL" \
+              -f "output[title]=$title" -f "output[summary]=$(head -c 60000 "$out")" > /dev/null; then
+              posted=1
+              break
+            fi
+          fi
+          [ "$attempt" -eq 3 ] || sleep 5
+        done
+        if [ "$posted" -eq 0 ]; then
+          echo "::error::The swiss-review-check check run was not posted."
+          exit 1
+        fi
+        [ "$conclusion" != failure ]
